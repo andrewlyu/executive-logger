@@ -301,3 +301,59 @@ Generating report...
 6. `plugins/executive_summary.yaml` - Built-in plugin
 7. `plugins/risk_matrix.yaml` - Built-in plugin
 8. `plugins/action_items.yaml` - Built-in plugin
+
+---
+
+## Quick Start
+
+### Fresh Machine Setup
+```bash
+git clone <repository-url>
+cd executive-logger
+./setup.sh
+```
+
+The setup script will:
+- Create a Python virtual environment (`venv/`)
+- Install all dependencies
+- Create `.env` from `.env.example`
+- Create default directories in `~/.executive-logger/`
+
+### After Setup
+```bash
+# Activate the virtual environment
+source venv/bin/activate
+
+# Add your API key to .env
+echo "ANTHROPIC_API_KEY=sk-ant-..." >> .env
+
+# Verify installation
+exlog --help
+```
+
+### Basic Usage
+```bash
+# Create a project
+exlog project create "my-project"
+
+# Log a meeting
+exlog log meeting "Sprint Planning" --project my-project --tags sprint,planning
+
+# Log from a markdown file
+exlog log meeting "Architecture Review" --project my-project --file ./notes/arch.md
+
+# List logs
+exlog list --from 2024-01-01 --project my-project
+
+# Generate report (requires ANTHROPIC_API_KEY)
+exlog report --this-week --project my-project --plugins executive_summary,risk_matrix
+
+# Backup database
+exlog backup
+```
+
+### Running Tests
+```bash
+source venv/bin/activate
+pytest tests/ -v
+```
