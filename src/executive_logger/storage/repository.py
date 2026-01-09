@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import stat
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -10,6 +11,10 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from executive_logger.storage.models import Base, Log, LogType, Project, Report, Tag
+
+
+# Security: Restrictive file permissions for database and backups
+_SECURE_FILE_MODE = stat.S_IRUSR | stat.S_IWUSR  # 0o600 - owner read/write only
 
 
 def get_default_db_path() -> Path:
@@ -49,6 +54,9 @@ def backup_database(output_path: Optional[str] = None) -> str:
     backup_file.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(db_path, backup_file)
 
+    # Security: Set restrictive permissions on backup file
+    os.chmod(backup_file, _SECURE_FILE_MODE)
+
     return str(backup_file)
 
 
@@ -68,8 +76,15 @@ class Repository:
 
         self.m_db_path.parent.mkdir(parents=True, exist_ok=True)
 
+        # Track if this is a new database
+        is_new_db = not self.m_db_path.exists()
+
         self.m_engine = create_engine(f"sqlite:///{self.m_db_path}", echo=False)
         Base.metadata.create_all(self.m_engine)
+
+        # Security: Set restrictive permissions on new database files
+        if is_new_db and self.m_db_path.exists():
+            os.chmod(self.m_db_path, _SECURE_FILE_MODE)
 
         self.m_session_factory = sessionmaker(bind=self.m_engine)
 

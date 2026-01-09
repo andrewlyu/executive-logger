@@ -1,6 +1,7 @@
 """Report generator using Claude API."""
 
 import os
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -8,10 +9,16 @@ from typing import Any
 import anthropic
 from rich.console import Console
 
-from executive_logger.plugins import render_plugin_prompt
+from executive_logger.plugins import MAX_PLUGINS_PER_REPORT, render_plugin_prompt
 from executive_logger.storage.models import Log
 
 console = Console()
+
+
+# Security: API cost controls
+MAX_LOGS_PER_REPORT = 500  # Maximum logs that can be included in a single report
+MAX_RENDERED_PROMPT_SIZE = 200_000  # 200KB max rendered prompt (including logs)
+MIN_API_CALL_INTERVAL = 0.5  # Minimum seconds between API calls (rate limiting)
 
 
 def get_output_path() -> Path:
@@ -49,6 +56,16 @@ Tags: {tags_str}
     return "\n".join(formatted_parts)
 
 
+class ReportGenerationError(Exception):
+    """Raised when report generation fails due to limits or validation."""
+
+    pass
+
+
+# Track last API call time for rate limiting
+_last_api_call_time: float = 0.0
+
+
 def call_claude_api(prompt: str, system_prompt: str = "") -> str:
     """Call Claude API with the given prompt.
 
@@ -58,13 +75,32 @@ def call_claude_api(prompt: str, system_prompt: str = "") -> str:
 
     Returns:
         Claude's response text.
+
+    Raises:
+        ReportGenerationError: If prompt exceeds size limits.
+        ValueError: If API key is not set.
     """
+    global _last_api_call_time
+
+    # Security: Validate prompt size
+    if len(prompt) > MAX_RENDERED_PROMPT_SIZE:
+        raise ReportGenerationError(
+            f"Rendered prompt exceeds maximum size "
+            f"({len(prompt)} > {MAX_RENDERED_PROMPT_SIZE} characters). "
+            "Try reducing the date range or number of logs."
+        )
+
     api_key = os.environ.get("ANTHROPIC_API_KEY")
     if not api_key:
         raise ValueError(
             "ANTHROPIC_API_KEY environment variable not set. "
             "Please set it in your .env file or environment."
         )
+
+    # Security: Rate limiting between API calls
+    elapsed = time.time() - _last_api_call_time
+    if elapsed < MIN_API_CALL_INTERVAL:
+        time.sleep(MIN_API_CALL_INTERVAL - elapsed)
 
     client = anthropic.Anthropic(api_key=api_key)
 
@@ -77,6 +113,8 @@ def call_claude_api(prompt: str, system_prompt: str = "") -> str:
             system=system_prompt if system_prompt else "You are a helpful assistant.",
             messages=messages,
         )
+
+    _last_api_call_time = time.time()
 
     return response.content[0].text
 
@@ -99,7 +137,23 @@ def generate_report(
 
     Returns:
         Dictionary with report_path and artifact_paths.
+
+    Raises:
+        ReportGenerationError: If limits are exceeded.
     """
+    # Security: Validate limits before processing
+    if len(logs) > MAX_LOGS_PER_REPORT:
+        raise ReportGenerationError(
+            f"Too many logs ({len(logs)} > {MAX_LOGS_PER_REPORT}). "
+            "Try reducing the date range."
+        )
+
+    if len(plugins) > MAX_PLUGINS_PER_REPORT:
+        raise ReportGenerationError(
+            f"Too many plugins ({len(plugins)} > {MAX_PLUGINS_PER_REPORT}). "
+            "Reduce the number of plugins."
+        )
+
     output_dir = get_output_path()
     output_dir.mkdir(parents=True, exist_ok=True)
 

@@ -215,6 +215,39 @@ black src/ tests/
 ruff check src/ tests/
 ```
 
+## Security
+
+### Data Protection
+
+- **Database files** are created with restrictive permissions (0600 - owner read/write only)
+- **Backup files** inherit the same restrictive permissions
+- **API keys** are loaded from environment variables, never stored in code
+
+### Built-in Limits
+
+To prevent accidental API cost overruns and abuse:
+
+| Limit | Default | Description |
+|-------|---------|-------------|
+| Max logs per report | 500 | Maximum logs included in a single report |
+| Max plugins per report | 10 | Maximum plugins used in a single report |
+| Max prompt size | 200KB | Maximum rendered prompt size sent to API |
+| Max plugin file size | 100KB | Maximum size of a plugin YAML file |
+| API rate limit | 0.5s | Minimum interval between API calls |
+
+### Plugin Security
+
+- Plugins are validated before use (schema, size limits, name format)
+- User plugins in `~/.executive-logger/plugins/` override built-in plugins
+- Plugin names must be alphanumeric with underscores/hyphens only
+- `yaml.safe_load()` is used to prevent code execution from YAML
+
+### Recommendations
+
+- Keep your `.env` file secure and never commit it to version control
+- Regularly backup your database using `exlog backup`
+- On shared systems, verify database file permissions with `ls -la ~/.executive-logger/data/`
+
 ## License
 
 MIT

@@ -8,6 +8,12 @@ import yaml
 from jinja2 import Template
 
 
+# Security: Plugin limits to prevent abuse
+MAX_PROMPT_SIZE = 50_000  # 50KB max prompt size
+MAX_PLUGIN_FILE_SIZE = 100_000  # 100KB max plugin file size
+MAX_PLUGINS_PER_REPORT = 10  # Maximum plugins that can be used in a single report
+
+
 def get_builtin_plugins_path() -> Path:
     """Get the path to built-in plugins."""
     return Path(__file__).parent.parent.parent.parent / "plugins"
@@ -19,6 +25,12 @@ def get_user_plugins_path() -> Path:
     return Path(plugins_path).expanduser()
 
 
+class PluginValidationError(Exception):
+    """Raised when plugin validation fails."""
+
+    pass
+
+
 def load_plugin_file(plugin_path: Path) -> dict[str, Any]:
     """Load a single plugin from a YAML file.
 
@@ -27,14 +39,33 @@ def load_plugin_file(plugin_path: Path) -> dict[str, Any]:
 
     Returns:
         Plugin configuration dictionary.
+
+    Raises:
+        PluginValidationError: If plugin file is too large or invalid.
     """
+    # Security: Check file size before loading
+    file_size = plugin_path.stat().st_size
+    if file_size > MAX_PLUGIN_FILE_SIZE:
+        raise PluginValidationError(
+            f"Plugin file '{plugin_path.name}' exceeds maximum size "
+            f"({file_size} > {MAX_PLUGIN_FILE_SIZE} bytes)"
+        )
+
     with open(plugin_path, "r") as f:
         plugin = yaml.safe_load(f)
+
+    if not isinstance(plugin, dict):
+        raise PluginValidationError(f"Plugin file '{plugin_path.name}' must contain a YAML mapping")
 
     if "name" not in plugin:
         plugin["name"] = plugin_path.stem
 
     plugin["_path"] = str(plugin_path)
+
+    # Validate plugin before returning
+    errors = validate_plugin(plugin)
+    if errors:
+        raise PluginValidationError(f"Plugin '{plugin['name']}': {'; '.join(errors)}")
 
     return plugin
 
@@ -109,8 +140,22 @@ def validate_plugin(plugin: dict[str, Any]) -> list[str]:
     if "name" not in plugin:
         errors.append("Plugin must have a 'name' field")
 
+    # Validate name format (alphanumeric, underscore, hyphen only)
+    name = plugin.get("name", "")
+    if name and not all(c.isalnum() or c in "_-" for c in name):
+        errors.append(
+            "Plugin name must contain only alphanumeric characters, underscores, and hyphens"
+        )
+
     if "prompt" not in plugin:
         errors.append("Plugin must have a 'prompt' field")
+    else:
+        # Security: Check prompt size
+        prompt = plugin.get("prompt", "")
+        if len(prompt) > MAX_PROMPT_SIZE:
+            errors.append(
+                f"Plugin prompt exceeds maximum size ({len(prompt)} > {MAX_PROMPT_SIZE} characters)"
+            )
 
     valid_types = ["section", "artifact"]
     plugin_type = plugin.get("type", "section")
