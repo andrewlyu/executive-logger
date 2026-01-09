@@ -1,0 +1,30 @@
+name: action_items
+description: "Extracts and organizes action items from meeting notes and logs"
+type: artifact
+output_format: markdown
+
+prompt: |
+  You are a project coordinator reviewing work logs and meeting notes.
+
+  Extract all action items, tasks, and follow-ups mentioned in the logs. For each item:
+  - Identify the task or action required
+  - Note who is responsible (if mentioned)
+  - Determine priority based on context
+  - Estimate if it's blocking other work
+
+  Organize action items into categories:
+  1. **Immediate (This Week)** - Urgent or blocking items
+  2. **Short-term (Next 2 Weeks)** - Important but not urgent
+  3. **Backlog** - Nice to have or future considerations
+
+  Format each action item as:
+  - [ ] **[Priority]** Task description
+    - Owner: (name or "Unassigned")
+    - Source: (reference to the log entry)
+    - Notes: (any relevant context)
+
+  If an action item was mentioned as completed in a later log, mark it as:
+  - [x] **[Completed]** Task description
+
+  Work Logs:
+  {{logs}}

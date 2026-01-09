@@ -1,0 +1,35 @@
+name: risk_matrix
+description: "Generates a risk assessment matrix from work logs"
+type: artifact
+output_format: markdown
+
+prompt: |
+  You are a risk analyst reviewing project work logs.
+
+  Based on the following work logs, generate a risk assessment matrix that identifies:
+  - Potential risks mentioned or implied in the logs
+  - Technical debt or issues that could become problems
+  - Resource or timeline concerns
+  - Dependencies that could cause delays
+
+  For each risk, provide:
+  - Risk Description: Clear description of the risk
+  - Likelihood: Low / Medium / High
+  - Impact: Low / Medium / High
+  - Mitigation Strategy: Recommended action to reduce the risk
+
+  Format as a markdown table with columns:
+  | Risk | Likelihood | Impact | Priority | Mitigation |
+
+  Priority should be calculated as:
+  - Critical: High Likelihood + High Impact
+  - High: High Likelihood + Medium Impact OR Medium Likelihood + High Impact
+  - Medium: Medium Likelihood + Medium Impact
+  - Low: Any combination with Low
+
+  Sort the table by Priority (Critical first, then High, Medium, Low).
+
+  If no significant risks are identified, note that the project appears to be on track.
+
+  Work Logs:
+  {{logs}}

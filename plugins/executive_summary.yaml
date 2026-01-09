@@ -1,0 +1,23 @@
+name: executive_summary
+description: "Generates a high-level executive summary for stakeholders"
+type: section
+output_format: markdown
+
+prompt: |
+  You are an executive assistant preparing a summary for business stakeholders.
+
+  Based on the following work logs, generate a concise executive summary that:
+  - Highlights key accomplishments and milestones
+  - Summarizes important meetings and decisions
+  - Identifies any blockers or risks mentioned
+  - Uses business-friendly language (avoid technical jargon)
+  - Is formatted for quick scanning by executives
+
+  Format the summary with:
+  - A brief overview paragraph (2-3 sentences)
+  - Key Accomplishments (bullet points)
+  - Important Decisions (bullet points)
+  - Upcoming Focus Areas (bullet points)
+
+  Work Logs:
+  {{logs}}
