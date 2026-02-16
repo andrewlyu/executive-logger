@@ -7,6 +7,7 @@ from typing import Optional
 
 import click
 from dotenv import load_dotenv
+from pypdf import PdfReader
 from rich.console import Console
 from rich.prompt import Confirm, Prompt
 from rich.table import Table
@@ -31,6 +32,43 @@ def parse_date(date_str: str) -> datetime:
 def format_datetime(dt: datetime) -> str:
     """Format a datetime for display."""
     return dt.strftime("%Y-%m-%d %H:%M")
+
+
+def extract_pdf_text(pdf_path: str, max_pages: Optional[int] = None) -> tuple[str, dict]:
+    """Extract text content from a PDF file.
+
+    Args:
+        pdf_path: Path to the PDF file.
+        max_pages: Maximum number of pages to extract (None for all).
+
+    Returns:
+        Tuple of (extracted text, metadata dict).
+    """
+    reader = PdfReader(pdf_path)
+    metadata = {
+        "total_pages": len(reader.pages),
+        "file_name": Path(pdf_path).name,
+        "file_size_kb": Path(pdf_path).stat().st_size / 1024,
+    }
+
+    if reader.metadata:
+        if reader.metadata.title:
+            metadata["title"] = reader.metadata.title
+        if reader.metadata.author:
+            metadata["author"] = reader.metadata.author
+        if reader.metadata.creation_date:
+            metadata["creation_date"] = str(reader.metadata.creation_date)
+
+    pages_to_extract = reader.pages[:max_pages] if max_pages else reader.pages
+    text_parts = []
+
+    for i, page in enumerate(pages_to_extract, 1):
+        page_text = page.extract_text()
+        if page_text:
+            text_parts.append(f"--- Page {i} ---\n{page_text}")
+
+    metadata["pages_extracted"] = len(text_parts)
+    return "\n\n".join(text_parts), metadata
 
 
 def select_project_interactive(repo: Repository) -> Optional[int]:
@@ -176,7 +214,9 @@ def project_unarchive(name: str):
 @click.argument("title", required=False)
 @click.option("--project", "-p", "project_name", help="Project name")
 @click.option("--tags", "-t", help="Comma-separated tags")
-@click.option("--file", "-f", "file_path", type=click.Path(exists=True), help="Read content from file")
+@click.option(
+    "--file", "-f", "file_path", type=click.Path(exists=True), help="Read content from file"
+)
 def log_create(
     log_type: Optional[str],
     title: Optional[str],
@@ -323,7 +363,7 @@ def log_show(log_id: int):
         tags_str = ", ".join(t.name for t in log.tags)
         console.print(f"[bold]Tags:[/bold] {tags_str}")
 
-    console.print(f"\n[bold]Content:[/bold]")
+    console.print("\n[bold]Content:[/bold]")
     console.print(log.content)
 
 
@@ -331,7 +371,9 @@ def log_show(log_id: int):
 @click.argument("log_id", type=int)
 @click.option("--title", help="New title")
 @click.option("--content", is_flag=True, help="Update content interactively")
-@click.option("--file", "-f", "file_path", type=click.Path(exists=True), help="Read content from file")
+@click.option(
+    "--file", "-f", "file_path", type=click.Path(exists=True), help="Read content from file"
+)
 @click.option("--tags", "-t", help="New comma-separated tags (replaces existing)")
 def log_update(
     log_id: int,
@@ -438,6 +480,227 @@ def backup_cmd(output: Optional[str], quiet: bool):
             console.print(f"[red]{e}[/red]")
 
 
+# PDF commands
+
+
+@cli.group()
+def pdf():
+    """PDF analysis commands."""
+    pass
+
+
+@pdf.command("analyze")
+@click.argument("pdf_path", type=click.Path(exists=True))
+@click.option("--prompt", "-p", help="Custom analysis prompt")
+@click.option("--max-pages", type=int, help="Maximum pages to analyze")
+@click.option("--output", "-o", type=click.Path(), help="Output file for analysis")
+@click.option("--quiet", "-q", is_flag=True, help="Only output the analysis result")
+def pdf_analyze(
+    pdf_path: str,
+    prompt: Optional[str],
+    max_pages: Optional[int],
+    output: Optional[str],
+    quiet: bool,
+):
+    """Analyze a PDF document using Claude API.
+
+    Extracts text from the PDF and sends it to Claude for analysis.
+    """
+    import anthropic
+
+    api_key = os.environ.get("ANTHROPIC_API_KEY")
+    if not api_key:
+        console.print("[red]Error: ANTHROPIC_API_KEY environment variable not set[/red]")
+        return
+
+    if not quiet:
+        console.print("[bold]Extracting text from PDF...[/bold]")
+
+    text, metadata = extract_pdf_text(pdf_path, max_pages)
+
+    if not text.strip():
+        console.print("[red]Error: No text could be extracted from the PDF[/red]")
+        return
+
+    if not quiet:
+        console.print(f"  File: {metadata['file_name']}")
+        console.print(f"  Size: {metadata['file_size_kb']:.1f}KB")
+        console.print(f"  Pages: {metadata['pages_extracted']}/{metadata['total_pages']}")
+        if "title" in metadata:
+            console.print(f"  Title: {metadata['title']}")
+        if "author" in metadata:
+            console.print(f"  Author: {metadata['author']}")
+
+    default_prompt = """Analyze this document and provide:
+1. A brief summary (2-3 sentences)
+2. Key points or main takeaways
+3. Any action items or important dates mentioned
+4. Notable topics or themes"""
+
+    analysis_prompt = prompt or default_prompt
+
+    full_prompt = f"""{analysis_prompt}
+
+Document metadata:
+- File: {metadata['file_name']}
+- Pages: {metadata['pages_extracted']}
+
+Document content:
+{text}"""
+
+    if not quiet:
+        console.print("\n[bold]Analyzing with Claude...[/bold]")
+
+    client = anthropic.Anthropic(api_key=api_key)
+
+    try:
+        response = client.messages.create(
+            model="claude-sonnet-4-20250514",
+            max_tokens=4096,
+            messages=[{"role": "user", "content": full_prompt}],
+        )
+
+        analysis = response.content[0].text
+
+        if output:
+            output_path = Path(output)
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(output_path, "w") as f:
+                f.write(f"# PDF Analysis: {metadata['file_name']}\n\n")
+                pages = f"{metadata['pages_extracted']}/{metadata['total_pages']}"
+                f.write(f"**Pages analyzed:** {pages}\n\n")
+                f.write("---\n\n")
+                f.write(analysis)
+            if not quiet:
+                console.print(f"\n[green]✓ Analysis saved to: {output_path}[/green]")
+            else:
+                click.echo(str(output_path))
+        else:
+            if quiet:
+                click.echo(analysis)
+            else:
+                console.print("\n[bold cyan]Analysis Result:[/bold cyan]\n")
+                console.print(analysis)
+
+    except anthropic.APIError as e:
+        console.print(f"[red]API Error: {e}[/red]")
+
+
+@pdf.command("import")
+@click.argument("pdf_path", type=click.Path(exists=True))
+@click.option("--project", "-p", "project_name", help="Project name")
+@click.option("--title", "-t", help="Log title (defaults to PDF filename)")
+@click.option("--tags", help="Comma-separated tags")
+@click.option("--max-pages", type=int, help="Maximum pages to import")
+@click.option(
+    "--type",
+    "log_type",
+    type=click.Choice(["meeting", "technical"]),
+    default="technical",
+    help="Log type",
+)
+def pdf_import(
+    pdf_path: str,
+    project_name: Optional[str],
+    title: Optional[str],
+    tags: Optional[str],
+    max_pages: Optional[int],
+    log_type: str,
+):
+    """Import a PDF as a log entry.
+
+    Extracts text from the PDF and creates a new log entry with the content.
+    """
+    repo = get_repo()
+
+    console.print("[bold]Extracting text from PDF...[/bold]")
+
+    text, metadata = extract_pdf_text(pdf_path, max_pages)
+
+    if not text.strip():
+        console.print("[red]Error: No text could be extracted from the PDF[/red]")
+        return
+
+    console.print(f"  File: {metadata['file_name']}")
+    console.print(f"  Size: {metadata['file_size_kb']:.1f}KB")
+    console.print(f"  Pages: {metadata['pages_extracted']}/{metadata['total_pages']}")
+
+    # Use PDF title from metadata or filename as default
+    if not title:
+        title = metadata.get("title") or Path(pdf_path).stem
+
+    # Get project
+    if project_name:
+        project = repo.get_or_create_project(project_name)
+        project_id = project.id
+    else:
+        project_id = select_project_interactive(repo)
+        if not project_id:
+            console.print("[red]Cancelled[/red]")
+            return
+
+    # Parse tags
+    tag_list = [t.strip() for t in tags.split(",")] if tags else None
+
+    # Create log with PDF metadata header
+    content_header = f"""[PDF Import]
+Source: {metadata['file_name']}
+Pages: {metadata['pages_extracted']}/{metadata['total_pages']}
+Size: {metadata['file_size_kb']:.1f}KB
+"""
+    if "author" in metadata:
+        content_header += f"Author: {metadata['author']}\n"
+    if "creation_date" in metadata:
+        content_header += f"Created: {metadata['creation_date']}\n"
+
+    full_content = f"{content_header}\n---\n\n{text}"
+
+    # Create log
+    log_type_enum = LogType.MEETING if log_type == "meeting" else LogType.TECHNICAL
+    log = repo.create_log(project_id, log_type_enum, title, full_content, tag_list)
+
+    console.print(f"\n[green]✓ Log #{log.id} created from PDF '{metadata['file_name']}'[/green]")
+    console.print(f"  Title: {title}")
+    console.print(f"  Content: {len(text)} characters from {metadata['pages_extracted']} pages")
+
+
+@pdf.command("extract")
+@click.argument("pdf_path", type=click.Path(exists=True))
+@click.option("--output", "-o", type=click.Path(), help="Output file (default: stdout)")
+@click.option("--max-pages", type=int, help="Maximum pages to extract")
+def pdf_extract(
+    pdf_path: str,
+    output: Optional[str],
+    max_pages: Optional[int],
+):
+    """Extract raw text from a PDF file.
+
+    Useful for previewing PDF content before analysis or import.
+    """
+    text, metadata = extract_pdf_text(pdf_path, max_pages)
+
+    if not text.strip():
+        console.print("[red]Error: No text could be extracted from the PDF[/red]")
+        return
+
+    if output:
+        output_path = Path(output)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(output_path, "w") as f:
+            f.write(f"# Extracted from: {metadata['file_name']}\n")
+            f.write(f"# Pages: {metadata['pages_extracted']}/{metadata['total_pages']}\n\n")
+            f.write(text)
+        console.print(f"[green]✓ Text extracted to: {output_path}[/green]")
+    else:
+        console.print(f"[bold]File:[/bold] {metadata['file_name']}")
+        console.print(
+            f"[bold]Pages:[/bold] {metadata['pages_extracted']}/{metadata['total_pages']}"
+        )
+        console.print(f"[bold]Size:[/bold] {metadata['file_size_kb']:.1f}KB\n")
+        console.print("[bold]Content:[/bold]\n")
+        console.print(text)
+
+
 # Plugin commands
 
 
@@ -539,7 +802,7 @@ def report_generate(
         plugin_name_list = [p.strip() for p in plugin_names.split(",")]
         selected_plugins = [p for p in available_plugins if p["name"] in plugin_name_list]
         if not selected_plugins:
-            console.print(f"[red]No matching plugins found[/red]")
+            console.print("[red]No matching plugins found[/red]")
             return
     else:
         console.print("[yellow]No plugins specified. Using executive_summary by default.[/yellow]")
