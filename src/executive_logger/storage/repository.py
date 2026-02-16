@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from executive_logger.storage.models import Base, Log, LogType, Project, Report, Tag
 
-
 # Security: Restrictive file permissions for database and backups
 _SECURE_FILE_MODE = stat.S_IRUSR | stat.S_IWUSR  # 0o600 - owner read/write only
 

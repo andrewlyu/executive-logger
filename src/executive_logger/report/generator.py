@@ -144,8 +144,7 @@ def generate_report(
     # Security: Validate limits before processing
     if len(logs) > MAX_LOGS_PER_REPORT:
         raise ReportGenerationError(
-            f"Too many logs ({len(logs)} > {MAX_LOGS_PER_REPORT}). "
-            "Try reducing the date range."
+            f"Too many logs ({len(logs)} > {MAX_LOGS_PER_REPORT}). " "Try reducing the date range."
         )
 
     if len(plugins) > MAX_PLUGINS_PER_REPORT:
@@ -175,7 +174,9 @@ def generate_report(
     # Build main report
     report_parts = []
     report_parts.append(f"# {project_name} Report")
-    report_parts.append(f"\n**Period:** {from_date.strftime('%Y-%m-%d')} to {to_date.strftime('%Y-%m-%d')}")
+    report_parts.append(
+        f"\n**Period:** {from_date.strftime('%Y-%m-%d')} to {to_date.strftime('%Y-%m-%d')}"
+    )
     report_parts.append(f"\n**Generated:** {datetime.now().strftime('%Y-%m-%d %H:%M')}")
     report_parts.append(f"\n**Logs included:** {len(logs)}")
     report_parts.append("\n---\n")
@@ -207,7 +208,9 @@ def generate_report(
         # Add header to artifact
         artifact_content = f"# {plugin.get('description', plugin['name'])}\n"
         artifact_content += f"\n**Project:** {project_name}"
-        artifact_content += f"\n**Period:** {from_date.strftime('%Y-%m-%d')} to {to_date.strftime('%Y-%m-%d')}"
+        artifact_content += (
+            f"\n**Period:** {from_date.strftime('%Y-%m-%d')} to {to_date.strftime('%Y-%m-%d')}"
+        )
         artifact_content += f"\n**Generated:** {datetime.now().strftime('%Y-%m-%d %H:%M')}"
         artifact_content += "\n\n---\n\n"
         artifact_content += content

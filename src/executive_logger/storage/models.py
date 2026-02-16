@@ -59,7 +59,7 @@ class Tag(Base):
 
 
 # Association table for Log-Tag many-to-many relationship
-from sqlalchemy import Table, Column
+from sqlalchemy import Column, Table
 
 log_tags = Table(
     "log_tags",

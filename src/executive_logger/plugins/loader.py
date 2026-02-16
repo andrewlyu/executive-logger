@@ -7,7 +7,6 @@ from typing import Any
 import yaml
 from jinja2 import Template
 
-
 # Security: Plugin limits to prevent abuse
 MAX_PROMPT_SIZE = 50_000  # 50KB max prompt size
 MAX_PLUGIN_FILE_SIZE = 100_000  # 100KB max plugin file size

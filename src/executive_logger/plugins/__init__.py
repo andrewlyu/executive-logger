@@ -1,8 +1,8 @@
 """Plugins module for Executive Logger."""
 
 from executive_logger.plugins.loader import (
-    MAX_PLUGINS_PER_REPORT,
     MAX_PLUGIN_FILE_SIZE,
+    MAX_PLUGINS_PER_REPORT,
     MAX_PROMPT_SIZE,
     PluginValidationError,
     load_plugins,
